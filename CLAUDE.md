@@ -113,6 +113,7 @@ suite) also needs root.
 - mudi-emu: `docs/gl-behaviour.md` (GL measured by running it), `docs/re-notes-4.10.md` (read from
   its binaries), `reference/e5800-4.10.0/` (GL file copies, checked against the image),
   `modem/README.md` (the model, its evidence and scenarios).
+- `docs/todo.md` — open bugs, on-box checks and follow-ups; delete an entry when it is done.
 - `docs/audit-2026-11-02.md` — open improvement list; `CHANGELOG.md` — what each release changed.
   `docs/design/` and `docs/history/` are background only (4.8-era unless dated later), not
   instructions.
