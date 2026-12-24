@@ -31,16 +31,23 @@
 
 ## 2. 真机核对 🔴
 
-和 `docs/cellular-api-4.10.md` §6 末尾的清单一起做。除标明的以外都是只读。
+和 `docs/cellular-api-4.10.md` §6 末尾的清单一起做。除标明的以外都是只读。2026-12-25 在 4.10.0 真机（单卡、中国移动
+5G SA）上做过一轮只读核对，下面是剩下的。
+
+- **锁小区的"立即回滚"、"保留"和 60 秒到期自动回滚**（会写入，每次断网约 11 秒）：改频段的布防和"立即回滚"已在真机上走通
+  （契约 §6 第 1 条），这三条还没有。
+- **扫描一次小区**（断网约 5–10 分钟）：记下真实耗时，看会不会超过 300 秒。
 
 - 状态栏"?"展开后的排版，电脑和手机各看一眼（3.0.3）。
-- **NSA 下**：Cell lock 卡片"5G 小区"和"LTE 锚点"两段的 PCI、频点，与 `AT+QENG="servingcell"` 是否一致。
+- **NSA 下**（这台机器近 30 天只有 SA 和 LTE，要换到有 NSA 的网络）：Cell lock 卡片"5G 小区"和"LTE 锚点"两段的 PCI、频点，与 `AT+QENG="servingcell"` 是否一致。
 - **两张 SIM**：先后以 SIM1、SIM2 为当前卡，在控制台跑 `AT+QSPN` 和 `AT+CIMI`，确认回的是当前那张卡。2.2.0 修的
-  "SIM1/SIM2 分不清"一直没有真机确认。
+  "SIM1/SIM2 分不清"一直没有真机确认。只插 SIM1 时是对的：`sub_id` 1 回的是 SIM1，`sub_id` 2 回 `+CME ERROR: 3`；还差
+  插两张卡的情况。
 - 4.10 自动切卡时，`current_sim_slot` 和实际走数据的卡会不会不同。4.8 上见过不同（`docs/knowledge.md` §4.3），4.10 的
   二进制看起来会一起切换，两种说法没有对上。
 - 在控制台改频段后，GL 自己的页面会不会刷新状态（会写入）。
-- **吞吐车道是否漏算 Wi-Fi 设备的流量**：手机连 Wi-Fi 下载大文件，把 Tracking 的吞吐和 GL 自己的流量统计对一下。原因见 §4。
+- **吞吐车道是否漏算 Wi-Fi 设备的流量**：手机连 Wi-Fi 下载大文件，把 Tracking 的吞吐和 GL 自己的流量统计对一下
+  （`cellular.collect get_traffic {bus}` 的 `traffic_total`，累计字节数）。原因见 §4。
 - 勾着"保留设置"**实际升级一次固件**，确认 Modem 页、守护进程和设置都还在（会写入）。
 
 ## 3. 没做的改进
@@ -78,9 +85,10 @@
   `sgm41542 set full volt`。
   档位：≤0 °C 0 mA；3–15 °C 1325 mA；18–35 °C 5300 mA；38–42 °C 3710 mA（以上 4400 mV）；45–47 °C 2650 mA；
   50–57 °C 1325 mA；≥60 °C 0 mA（以上 4180 mV）；档与档之间保持原状态。
-- **两张 SIM 共用一个网络接口** 🟡：内置模组的接口固定叫 `modem_cpu`（v4）和 `modem_cpu_6`（v6），不分卡槽
+- **两张 SIM 共用一个网络接口** 🟢（真机：两个接口都在 `rmnet_data0` 上）：内置模组的接口固定叫 `modem_cpu`（v4）和 `modem_cpu_6`（v6），不分卡槽
   （`libcmutils.so` 0x8f70，`/etc/uci-defaults/network_gl_cellular`）。测速、吞吐和连通性探测"取第一个 rmnet 接口"的
-  做法靠的就是这一点。`reference/quectel-at-reference.md` §11 里的 `modem_*_s1_6` 是 4.8 的旧说法。
+  做法靠的就是这一点。`modem_1_1_s1_6`、`modem_2_1_s1_6` 在 4.10 上
+  也还在，但协议是 `dhcpv6`、没有连上，不会被选中。
 - **`modem_AT` 何时通知 GL 刷新状态** 🟡：请求里带 `source_flag = 1` 才通知（0xa494）。控制台带了；`mudimodem-revert` 和
   `src/lib/rpc/core.lua` 的 `at()` 没带。
 - **GL 自带、我们还没用到的接口** 🟡（大多来自二进制字符串，用之前按 mudi-emu `re/NOTES.md` 的方法核对）：
@@ -107,8 +115,16 @@
 
 ## 6. 在 Windows 上开发
 
-2026-12-24 查官方文档和仓库代码得出，还没有实际搭过；搭通后把结果改到这里。
+2026-12-24 查官方文档和仓库代码得出。2026-12-25 在 WSL 2（Ubuntu 24.04）里实际跑通了 Python、Lua 和 sh 测试；Node 测试和
+页面预览还没在 WSL 里装。
 
+- **要装的**：`lua5.1 lua-cjson busybox qemu-user-static binutils-aarch64-linux-gnu shellcheck`，再
+  `mudi-emu fetch && mudi-emu extract`（下载约 370 MB，解包后共约 1 GB）。
+- **三个会让测试误报失败的环境问题**：
+  - WSL 的 `networkingMode = mirrored` 下 `curl --interface lo` 连不上，`test/speedtest-emu.test.py` 会报
+    `latency probe failed`。放进独立网络空间跑：`unshare -n -m sh -c 'mount -t sysfs sysfs /sys && ip link set lo up; exec python3 …'`。
+  - 新克隆没有 `build/` 目录，`test/gl-real.test.py` 会直接出错，先建一个。
+  - Node 21 以上的 `navigator.language` 跟随系统语言：在中文 Windows 上直接跑 `test/*.test.js`，约 29 个会因为渲染成中文而失败。
 - **要用 WSL 2。** 测试、`mudi-emu` 和部署脚本都依赖 Linux（qemu-user、挂载命名空间、overlayfs、`debugfs`、GNU tar）。
   先跑 `tools/mudi-emu/bin/mudi-emu check` 看缺什么；`mudi-emu up` 需要 root。
 - **仓库放哪里**看代理在哪里运行：

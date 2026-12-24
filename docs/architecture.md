@@ -35,7 +35,7 @@ nginx 插件只保留三件事：方法白名单、参数校验、直接读历�
 
 | # | 结构问题 | 它导致的症状 | 证据 |
 |---|---|---|---|
-| S1 | **业务逻辑跑在 nginx worker 里**，而 4.10 只有 **1 个 worker** | 控制台单步最长 60 秒、每次 Apply 都 `sleep 1`、Config 页 curl 最多 8 秒、库刷新要启动 python3。**这些期间整个 GL 后台（包括 /ws 推送）都会停住**；扫描还受 `/cgi-bin/` 300 秒超时限制 | 🟢 镜像 `etc/nginx/nginx.conf:3` 是 `worker_processes  1`，`lib/functions/gl_util.sh` 的 `set_nginx_thread` 对 e5800 不做修改；插件里有 **25 处** `os.execute` / `io.popen`（`src/rpc/mudimodem`）；🔴 上机用 `ps` 确认。CLAUDE.md §5 的"4 workers"是 4.8 时的情况 |
+| S1 | **业务逻辑跑在 nginx worker 里**，4.10 每个核一个，共 **4 个 worker** | 控制台单步最长 60 秒、每次 Apply 都 `sleep 1`、Config 页 curl 最多 8 秒、库刷新要启动 python3。**这些期间，同一个 worker 上的所有请求和 /ws 推送都会停住**；扫描还受 `/cgi-bin/` 300 秒超时限制 | 🟢 真机 `ps` 是 4 个（2026-12-25）：镜像的 `nginx.conf`（写着 1）首次开机就被 `80_nginx-oui` 换成 `oui_nginx.conf`（`auto`）；插件里有 **25 处** `os.execute` / `io.popen`（`src/rpc/mudimodem`） |
 | S2 | **状态散落在多个进程和临时文件里** | Keep / Revert 的结果没人认领，倒计时只存在浏览器里（审计 §1.1 / §1.2）；到处是"进程是不是已经死了"的检测代码 | `PENDING` 是给 sh `source` 的 key=value 文件，里面内嵌单引号包住的 JSON，**没有截止时间**；另有 `ARMED` 握手文件，测速状态文件里的 `pid` / `started`，`at.inflight`，`glbattlimit.pid`。插件写文件后拉起看门狗，再 `sleep 1` 检查 `ARMED` |
 | S3 | **三种语言、两个 Lua 版本，再加一个要事后安装的运行时** | 固件升级后 Python 没了，要靠 `mudimodem-deps heal` 联网重装，期间没有实时数据；同一份 GL 数据结构的知识写了两遍 | `cellular_compat.py` 和插件各有一份 `pick_modem` / `active_slot`；采集器每 10 秒要 fork 3 次以上的 `ubus` 子进程（`mudimodem-collectd:108, 247, 281`） |
 | S4 | **前端 5 个 chunk 没有任何共享代码** | 引用了不存在的主题变量，风格不统一，一处改动要改四个地方 | `rpcSilent` 有 4 份，`injectStyle` 有 5 份；"预加载 + 推送 + 补洞 + 停滞检测"在状态条、Tracking、Battery 里各实现了一遍（`*_HOLE_MS` 定义了 3 次）；4 套按钮类名 |
@@ -98,7 +98,7 @@ heal 流程，以及依赖 opkg 和网络的那条路径。
 ### 关键设计决定
 
 **D1 状态和定时器全部归守护进程，插件不保存任何状态。**
-- nginx 只有 1 个 worker（S1），而且 reload 时 `ngx.timer` 会被取消，所以定时器不能放在 nginx 里。
+- nginx 有 4 个互不共享状态的 worker（S1），而且 reload 时 `ngx.timer` 会被取消，所以定时器不能放在 nginx 里。
 - 原来"外部看门狗 + ARMED 握手 + `sleep 1`"这套机制，改成守护进程内的 `time.at(deadline)`。
 - 截止时间用路由器的时钟。页面挂载时读 `change.status` 就能恢复横幅，这样审计 §1.2 的问题从根上解决。
 
@@ -110,7 +110,7 @@ heal 流程，以及依赖 opkg 和网络的那条路径。
     没有标记就不写（守护进程说"已布防"也不算数）。插件以前为此在 worker 里 `sleep 1`。
   - **锁小区的"立即回滚"**（`restore` 任务）：运行同一个 `restore-now`，再加 `--reconcile` 清掉 GL 存储里的锁。
     以前这一步由插件在 worker 里用 glc 做；守护进程不是 nginx worker，可以像 `panic` 一样经 gl-session 回到 `/rpc`
-    （`gl_unlock_slot`，sh 里本来就有）。在 nginx worker 里这条回环会因为唯一的 worker 被占着而卡死，
+    （`gl_unlock_slot`，sh 里本来就有）。在 nginx worker 里这条回环可能又落到被占着的同一个 worker 上而卡住，
     所以退回路径（守护进程不在时）不带 `--reconcile`。
   - 守护进程完全没有应答时，插件退回原来的进程内路径（慢，但同样安全）。
 - 原计划把计时搬进守护进程、sh 只做兜底，放弃了，理由有三：
@@ -245,7 +245,7 @@ Revert  频段：插件内用 glc 写回快照；锁小区：守护进程的 res
 - 当前有效的平台和领域知识整理到 `docs/knowledge.md`，只保留 4.10 上成立的事实，去掉 4.8 历史和"更正的更正"。
 - 版本记录放在 `CHANGELOG.md`。
 - 删除 superpowers 留下的 plans（已完成的执行清单，开头都有强制使用某个 skill 的指令）；specs 移到 `docs/design/`，并注明只是背景资料。
-- 修正了审计 §7 列出的漂移，契约文档补上了这次从镜像里读到的事实（1 个 nginx worker、300 秒 glc 超时、i18n、GL 自己的 10 秒采样、AMBR、cellular.dial_status）。
+- 修正了审计 §7 列出的漂移，契约文档补上了这次从镜像里读到的事实（300 秒 glc 超时、i18n、GL 自己的 10 秒采样、AMBR、cellular.dial_status）。
 
 ### 6.1 模拟优先的验证策略（2026-11-02 已验证可行）
 维护者的要求：能用固件确认的就用固件确认；真机可以直接用来做只读检查和看页面效果，写入要先问（规矩见 `CLAUDE.md`）。下面这几层都已经在开发机上跑通。固件和模拟工具
@@ -286,8 +286,8 @@ Mudi 应用也用它）；MudiModem 只保留自己的测试驱动、场景和�
    - 按 ①→⑤ 的顺序一个模块一个模块接管，每一步都能单独回退。
 5. **现有测试和当前的文件布局绑得很紧**（尤其是 Python 采集器的 1100 行测试）。应对：随模块一起迁移；
    用例场景（时钟回拨、修剪、两段式轮转、推送前检查）照搬到 eco 测试里。
-6. **1 个 worker 这个结论来自镜像里的配置**（🟢）。R3 之前先在真机上用 `ps` 确认。即使实际是多个 worker，
-   D1 和 D3 依然成立：长请求和超时问题与 worker 数量无关。
+6. **worker 数量**：真机上是 4 个，不是当初从镜像读出的 1 个（S1）。D1 和 D3 依然成立：长请求和超时问题与 worker
+   数量无关。
 
 ---
 

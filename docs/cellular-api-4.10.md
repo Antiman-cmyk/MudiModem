@@ -65,7 +65,7 @@ gone with the LCD renderer it fed.
 | `cellular.modem status` (no args) | `{modems:[{bus, current_sim_slot, slot_switch_enable, …}]}` — GL's canonical form; `lib/functions/modem.sh get_current_sim_slot`, `websocket/cellular.lua` and `internet.js` all parse `.modems[]`. **The only shape the code accepts** (`cellular_compat.lua` `pick_modem` and the plugin's own `pick_modem` select the built-in modem by `bus == "cpu"` / `type == 0`). The bus-scoped call form is never used. |
 | `cellular.modem info` (no args) | `modems[]` with `.band` (module-supported sets) |
 | `cellular.sim info` (no args) | `sims[]{slot, bus, iccid, imsi, mcc, mnc, phone_number}` — PLMN for the sub_id resolver. **No `ambr_*`** (🟢 run: GL's `cellular_manager` under mudi-emu) |
-| `cellular.sim status` (no args) | `sims[]{slot, bus, iccid, carrier, name, status, ambr_dl, ambr_ul, strength, type, technology, apn}` for both slots (🟢 run, same harness; built by `libcm_sim.so` `fill_ubus_sim_status`). `ambr_*` = the carrier's max bit rate in Mbps: GL's `rg650v_get_ambr` parses `+QNWCFG: "lte_ambr","<apn>",<dl>,<ul>` (kbps, ÷1000) and `+QNWCFG: "nr5g_ambr","<dnn>",<unit>,<dl>,<unit>,<ul>` (value × 4^(unit−1) kbps, ÷1000) — both formats are in the baseband (`modem.b24`). GL takes the line whose APN is the SIM's data APN (`AT+CGDCONT?`, also `apn` here) and skips `ims`; with no APN known it reports no `ambr_*` at all (🟢 run). `test/gl-real.test.py` pins all of this. The speed test records them per result |
+| `cellular.sim status` (no args) | `sims[]{slot, bus, iccid, carrier, name, status, ambr_dl, ambr_ul, strength, type, technology, apn}` for both slots (🟢 run, same harness; built by `libcm_sim.so` `fill_ubus_sim_status`). `ambr_*` = the carrier's max bit rate in Mbps: GL's `rg650v_get_ambr` parses `+QNWCFG: "lte_ambr","<apn>",<dl>,<ul>` (kbps, ÷1000) and `+QNWCFG: "nr5g_ambr","<dnn>",<unit>,<dl>,<unit>,<ul>` (value × 4^(unit−1) kbps, ÷1000) — both formats are in the baseband (`modem.b24`). GL takes the line whose APN is the SIM's data APN (`AT+CGDCONT?`, also `apn` here) and skips `ims`; with no APN known it reports no `ambr_*` at all (🟢 run). 🟢 On a 4.10.0 box (5G SA) the modem answered `"nr5g_ambr","cmnet",6,1000,6,100` and GL reported 1024 / 102: unit 6 is 1 Mbps (3GPP TS 24.501), so GL reads 2.4 % high on NR. The same 1024 / 102 also stood on the EMPTY slot 2, so take it for the active slot only. `test/gl-real.test.py` pins all of this. The speed test records them per result |
 | `cellular.network info` | `networks[]{bus, slot, carrier, …}` — carrier/identity, read every 60 s by collectd |
 | `cellular.network cell_info {"bus":"cpu","slot":N}` | `{network_type, tac, cell_id, signal[]{ca, network_type, band, earfcn, pci, bandwidth, rsrp, rsrq, sinr, rssi, rscp, ecio, snr, rsrp_level…snr_level (7), strength}}` — EVERY row carries `network_type` and `pci` (🟢 handler `libcm_network.so` @0x8284, both row emitters @0x88d4/@0x8ab0, ≤5 rows). EN-DC: QCAINFO `PCC` = LTE anchor → row 4, `SCC` lines whose band token starts with `N` → row 51 (`libcm_modem.so` parse_qcainfo_line @0x27bd4), cell 51; plain LTE CA → 41. Where the numbers come from (🟢 run: GL against a model fed variant lines, mudi-emu): the PCC row's RSRP/RSRQ/SINR come from `QENG servingcell`, QCAINFO gives its bandwidth only; an SCC row takes RSRP/RSRQ (+RSSI on LTE) from its QCAINFO line and **never a SINR** (-32768, LTE or NR); NR lines are read by field count (8 → pci@4, rsrp@5, rsrq@6; ≥ 9 → pci@5, rsrp@9, rsrq@10 — the baseband's 9/12-field NR SCC forms). ⚠️ When QCAINFO yields no carriers the handler emits ONE fallback row from the QENG servingcell struct (LTE-anchor band/pci/earfcn) stamped with the CELL's code — `cellular_compat.lua` `row_network_type` re-tags an NR-coded row on an E-UTRA channel as LTE. Top-level code: `modem_network_mode_to_public_code` (`libcmutils.so` table @0x10db7: 6→4, 7→41, 8→51, 9→5). **Executes `AT+QENG`/`AT+QCAINFO` on every call** (🟢 `libcm_modem.so` quectel_get_qcainfo_signal @0x2710c: templates @0x271dc/@0x274ec; no `AT+QNWINFO` anywhere). Within MudiModem collectd is the only caller (10 s); everything else (speed test, cell lock) reuses its `latest.json` while it is < 30 s old. ⚠️ It is NOT the only caller on the box: GL's own collector runs the same QENG+QCAINFO every 10 s (next row), and GL's cellular-detail page polls `modem.get_cell_info` every 20 s while it is open (🟢 `getCellInfoTimeout(2e4)`) |
 | `cellular.collect get_signals {time, slot}` / `get_traffic {bus}` / `clean_traffic {bus, slot, type}` | GL's own sampler (`libcmcollect.so`, inside `cellular_manager`): on because `e5800` is in `support_historical_signal` (🟢 `/lib/modem_data/product_baseline.json`); defaults `signal_info {interval:10, max_count:180}` (= 30 min, RAM only) written to `/etc/config/collection.json` only when that file is missing (🟡 `init_collection_config`). 🟢 **Run, not read**: GL's own `cellular_manager` under emulation (`mudi-emu up`, the RG650V model on `/dev/smd9`) samples **both SIMs** every 10 s (`AT+QUIMSUB=1`, QENG + QCAINFO, `AT+QUIMSUB=2`, QENG + QCAINFO) and `get_signals {bus, time, slot}` returns `{signals:[{slot, timestamp (epoch s), signal:[{ca, network_type, band, bandwidth, pci, earfcn, rsrp, rsrq, rssi, sinr, rscp, ecio, snr}]}]}` — one entry per 10 s, the newest ≤ 10 s old — whose rows are exactly `cell_info`'s rows **without** the `*_level` / `strength` keys, and no cell_id / TAC (EN-DC: the same two rows, 4 + 51; no service: one row, network_type 0, every metric -32768). Traffic (`AT+QGDCNT?` / `AT+QGDNRCNT?` → `/tmp/gl_modem_traffic/<bus>/total_sim<N>`, one `%llu`) is sampled only while a data call is up (QMI; `get_traffic` is `{}` in emulation). **mudimodemd's RF source** since 3.0: get_signals each tick, `cell_info` only for the identity (serving carrier changed, once a minute, or no fresh row) — `test/gl-real.test.py` drives it against GL's stack |
@@ -140,10 +140,11 @@ pushed as `mudimodem.collect`.
   `/var/run/ngx-ubus-proxy.sock` to `gl-ngx-session` (optional 4th arg `timeout` ms).
 - `gl_modem` is a one-shot CLI now; `cellular_manager` → `modem_AT` is the AT poller.
   `/dev/at_mdm0` (bridged by `port-bridge at_mdm0 at_usb0 0`) remains the console's fallback channel.
-- **nginx runs ONE worker** (🟢 `etc/nginx/nginx.conf` `worker_processes 1`; GL's
-  `lib/functions/gl_util.sh set_nginx_thread` rewrites it only for other models). Anything that
-  blocks inside an oui plugin (`os.execute`, `io.popen`) stalls every `/rpc` and `/ws` client of
-  the admin for that long; cosocket calls yield. `location /cgi-bin/` (glc) has
+- **nginx runs one worker per core: four** (🟢 `ps` on a 4.10.0 box; first boot's
+  `uci-defaults/80_nginx-oui` moves `oui_nginx.conf`, `worker_processes auto`, over the image's
+  `nginx.conf`, and `lib/functions/gl_util.sh set_nginx_thread` rewrites it only for other models).
+  Anything that blocks inside an oui plugin (`os.execute`, `io.popen`) stalls every `/rpc` and `/ws`
+  client that worker holds for that long; cosocket calls yield. `location /cgi-bin/` (glc) has
   `fastcgi_read_timeout 300` (🟢 `etc/nginx/conf.d/gl.conf`), so no glc call — `scan_cell_tower`
   included — can outlast 5 minutes, whatever timeout the browser sets.
 - **i18n** (🟢 `www/js/app.*.js`): vue-i18n 8.28.2 as `window.$i18n` (`fallbackLocale:"en"`,
@@ -215,7 +216,8 @@ pushed as `mudimodem.collect`.
   coredumps and, every 60 s, moves `/data/vendor/ramdump/*` into a freshly re-created
   `/data/vendor/modem_crash_log/`. mudimodemd lists that directory once a minute: a changed
   listing = one `Modem crash` event (kind `modem`); the first look after boot only remembers it
-  (`/tmp/mudimodem/crash-seen`). Without the directory (other reset levels) there is no event.
+  (`/tmp/mudimodem/crash-seen`). A modem that has never crashed has no such directory (🟢 4.10.0 box:
+  script running, directory absent); that counts as "no dump yet", so the first crash is an event too.
 - `quec_battery` (START=04) actively manages `vreg/charge_en/hiz_mode` on the same sysfs
   nodes `glbattlimit` writes. Read in the binary: `thermal_battery_state_change →
   set_sgm41542s_func` writes `vreg = full_volt_mv*1000` — **4180 mV when warm, charge
@@ -264,28 +266,38 @@ Settled from the image (second pass, 2026-09-02):
   and policy sets carry over; nothing new to re-probe on NA.
 - **Install guards** (`/proc/device-tree/model`, `/proc/gl-hw-info/model == e5800`, `/etc/glversion`).
 
-🔴 Genuinely runtime (state or timing, not derivable from files):
-1. Does `set_band_config` redial? (mitigated in the UI; a Phase-0 observation, not a blocker.)
+🔴 Genuinely runtime (state or timing, not derivable from files). ✅ = answered on a 4.10.0 box
+(RG650V, one SIM, 5G SA) on 2026-12-25, read-only except item 1:
+1. ✅ `set_band_config` redials: the call returns in 0.2 s, about 2 s later `modem_cpu` goes down
+   and it is back after about 11 s, on another `rmnet_dataN` each time (so mudimodemd never
+   remembers a down or released device, `collector.lua` `netdev`). Measured with SA limited to
+   n41 and then `revert_now`; the module's band lists, mode and locks came back identical. GL's
+   store keeps the last `band_list` next to `band_enable:false` (`"NR-SA":[41]` here); it has no
+   effect, and `band_cfg_get`'s callers ignore the lists while filtering is off.
 2. `quec_battery` vs `glbattlimit` cadence (`quec_battery` logs `sleep :%d s` — dynamic;
    it existed on 4.8 too, where glbattlimit demonstrably held). The *value* conflict is
-   settled from the image (§5: glbattlimit hands GL's own vreg back); only how often
-   quec_battery re-asserts while gated is runtime.
+   settled from the image (§5: glbattlimit hands GL's own vreg back). ✅ The limit holds: over 24 h
+   plugged in at the limit (17-34 °C), 4233 of 4241 samples drew no charge current and none was
+   above the limit; the other 8 were single samples of 1.1-3.7 A, i.e. short top-ups.
 3. ~~`cellular.collect get_signals` freshness / shape~~ — settled by running GL's own
    `cellular_manager` (§2 row; `test/gl-real.test.py`).
 4. `get_band_config` response extras (`supports_band`, `band_filter_mode` echo) — keys exist
-   in `libcm_modem.so`; the code ignores extras either way.
+   in `libcm_modem.so`; the code ignores extras either way. ✅ With filtering off it answers exactly
+   `{network_mode:"AUTO", band_filter_mode:0, band_enable:false, supports_band:true}`, no band lists.
 5. How long `scan_cell_tower` really takes — it must finish inside the 300 s glc timeout (§5).
-6. The nginx worker count on a running box (`ps | grep "nginx: worker"`) — the image says 1.
+6. ✅ The nginx worker count: four, not one (§4 above and `docs/knowledge.md` §2).
 7. `mudimodemd` on a real box: `ubus call mudimodem health` answers and `rf_samples` grows by
-   ~6/min (`tools/verify.sh` steps 7, 8c, 8d1, read-only). Everything it calls and writes is
+   ~6/min (`tools/verify.sh` steps 7, 8c, 8d1, read-only). ✅ 2.7 days up: 23178 samples (5.95/min),
+   no failed read or push, 23177 of them from GL's own sampler. Everything it calls and writes is
    covered in emulation on the image's own eco/ubusd; only the live process is runtime — plus
    the scan's loop-back into GL's real `/rpc` (emulated by a fake HTTP endpoint), which the
-   next scan someone runs on a box confirms, and the first Apply / Revert now on a box after
-   3.0 (the daemon arming the watchdog; restore-now --reconcile clearing GL's store) — both
-   drilled end to end in emulation (`test/change-emu.test.py`).
+   next scan someone runs on a box confirms, and a cell lock's Revert now (restore-now --reconcile
+   clearing GL's store), drilled end to end in emulation (`test/change-emu.test.py`). ✅ The daemon
+   arming the watchdog for a band Apply, Revert now, and the watchdog standing down (item 1).
 8. The connectivity probe on a box: `ping -I <rmnet_dataN>` from mudimodemd answers like GL's
    own check (`ubus call mudimodem health` → `link: "up"`, `link_probes` growing, `link_lost`
-   near 0), and the names a real modem crash leaves in `/data/vendor/modem_crash_log/`
+   near 0). ✅ `up`, 7240 probes, 55 lost (0.8 %), and one real 32-minute outage logged with its end.
+   Still open: the names a real modem crash leaves in `/data/vendor/modem_crash_log/`
    (any change to the listing counts, so the names only matter for the docs).
 
 Closed by binary analysis (was "needs `ubus -v list`"): **band config has no dotted ubus

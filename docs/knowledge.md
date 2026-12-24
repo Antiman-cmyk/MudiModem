@@ -25,10 +25,11 @@ Marks: 🟢 read in the image or verified on a box · 🟡 binary strings / disa
 ## 2. GL's web admin (what we extend)
 - An **oui** Vue 2.6.12 **runtime-only** SPA (no template compiler ⇒ `render(h)` only, never
   `template:`), served by **nginx + Lua**. uhttpd on :8080/:8443 (LuCI) is irrelevant.
-- **nginx runs ONE worker on 4.10** 🟢 (`etc/nginx/nginx.conf: worker_processes 1`; GL's
-  `set_nginx_thread` does not touch it for e5800; 🔴 `ps` on a box to be certain). Anything that
-  blocks inside our RPC plugin (`os.execute`, `io.popen`, `sleep`) stalls the **whole admin**,
-  `/ws` pushes included. Cosocket calls (`oui.ubus`, `ngx.location.capture`) yield and are fine.
+- **nginx runs FOUR workers on 4.10** 🟢 (`ps` on a 4.10.0 box, 2026-12-25). The image's
+  `nginx.conf` (`worker_processes 1`) is a placeholder: on first boot `uci-defaults/80_nginx-oui`
+  replaces it with GL's `oui_nginx.conf`, which says `auto` = one per core. Anything that blocks
+  inside our RPC plugin (`os.execute`, `io.popen`, `sleep`) stalls every connection **that worker**
+  holds, `/ws` pushes included; the plugin's Lua state is per worker, never shared. Cosocket calls (`oui.ubus`, `ngx.location.capture`) yield and are fine.
 - `/cgi-bin/` (glc) has `fastcgi_read_timeout 300` 🟢 — no glc call can take longer than 5 min.
 - **Pages are chunks loaded at runtime:** `axios.get("/views/gl-sdk4-ui-<view>.common.js?_t=…")`
   then `eval(res.data)` inside a webpack module wrapper ⇒ the file must be ONE expression whose
@@ -269,7 +270,7 @@ comma-separated reply. Nothing auto-runs; `{{params}}` must be filled; set/nv ne
 ## 8. Ruled out (don't re-derive)
 - Patching GL's SPA or `/www/views/gl-sdk4-ui-*` (an OTA overwrites them) — we ship our own names.
 - Extending closed `modem.so`; a LuCI app or a standalone page (no integration).
-- A revert timer inside nginx (reload cancels timers; one worker is blocked by anything slow).
+- A revert timer inside nginx (reload cancels timers; a worker is blocked by anything slow).
 - A "don't write NV" checkbox (no commit step exists).
 - The premise "GL lacks these controls" — it has them; they are undiscoverable, scattered and
   misrepresenting (§4.1). That is why MudiModem exists.

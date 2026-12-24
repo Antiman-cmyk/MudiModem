@@ -44,8 +44,8 @@ Rule of scope (owner): ship only what stock 4.10 lacks or does incompletely.
   nothing else running.
 - The browser cannot call dotted objects (`/rpc` dot rule); only our undotted `mudimodem` plugin
   calls them, server-side. Any free-form string arg needs a validator entry.
-- Nothing slow inside the nginx plugin: 4.10 runs **one** nginx worker, so `os.execute`/`io.popen`
-  stall the whole admin. Slow work is a `mudimodemd` job (`job_start`/`job_wait`, AT via
+- Nothing slow inside the nginx plugin: 4.10 runs one nginx worker per core (four), so
+  `os.execute`/`io.popen` stall every page and `/ws` push that worker holds. Slow work is a `mudimodemd` job (`job_start`/`job_wait`, AT via
   `at_start`/`at_wait`) reached over `oui.ubus` (a cosocket), waited on in <30 s slices with
   `{pending, id}` → `job_result`; fire-and-forget work runs detached (`mudimodem-detach`).
 - **Never `pcall` an `oui.ubus.call`** (cosocket yield). OpenWrt Lua 5.1 ints are 32-bit.
