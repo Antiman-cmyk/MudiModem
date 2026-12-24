@@ -1,2 +1,3 @@
+* text=auto eol=lf
 # Built from src/web by tools/build-web.mjs (committed because install.sh fetches raw files).
 dist/** linguist-generated=true

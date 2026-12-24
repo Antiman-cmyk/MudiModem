@@ -115,8 +115,6 @@
   - 代理在 WSL 里（Claude 桌面版的 WSL 会话，或 Codex 在设置里切到 WSL）：放在 WSL 的家目录，不要放 `/mnt/c`。推荐这种。
   - 代理在 Windows 上，用 `wsl` 跑命令：放在 Windows 盘，WSL 里经 `/mnt/c/…` 访问。`MUDI_EMU_FIRMWARE` 指到 WSL 家目录下
     （固件里有大量链接和权限）；`npm` 只在 WSL 里跑（esbuild 分平台）。
-- **换行符**：仓库没有 `.gitattributes`，Git for Windows 默认会检出成 CRLF，脚本送上路由器后跑不了。克隆前先
-  `git config --global core.autocrlf false`；在 WSL 里克隆没有这个问题。
 - **Codex 默认不读 `CLAUDE.md`**：在它的 `config.toml` 里加 `project_doc_fallback_filenames = ["CLAUDE.md"]`，再让它复述一遍
   规矩，确认读到了，尤其是"未经要求不在真机上执行写入命令"。
 - **连 Mudi**：把公钥追加到路由器的 `/etc/dropbear/authorized_keys`，在 `~/.ssh/config` 里取名 `mudi`；`tools/deploy.sh` 用的是
