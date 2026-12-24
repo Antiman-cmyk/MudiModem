@@ -6,6 +6,13 @@
 标记沿用 `docs/audit-2026-11-02.md`：🟢 在源码里确认过 · 🟡 读镜像或二进制得出，写进正式文档前再核对一次 ·
 🔴 只有真机能回答。
 
+**从哪里开始：**
+1. §1 的前两条 bug。自更新会骗用户；`verify.sh` 不修好，真机核对没法自动跑。两条都不需要真机。
+2. 连上 Mudi 后做 §2，结果直接写回对应的文档。
+3. §4 是纯文档，顺手就能清掉；§3 和 §5 按需要挑。
+
+开发环境看 `CLAUDE.md` 的 Commands，在 Windows 上另见 §6。发版步骤在 §4。
+
 ## 1. Bug（都还没修）
 
 - **自更新没下载成功也报成功** 🟢 已复现。`src/sbin/mudimodem-selfupdate` 跑的是
@@ -37,6 +44,8 @@
 - 勾着"保留设置"**实际升级一次固件**，确认 Modem 页、守护进程和设置都还在（会写入）。
 
 ## 3. 没做的改进
+
+除新功能外，都来自 2026-11-02 的一次界面审查。动手前先看一眼当前页面，确认问题还在。
 
 - **控制台**：`/` 聚焦搜索、Ctrl+L 清屏（审计 §2.4 整节标了 ✅，这两个其实没做）；Ctrl+R 搜历史；方向键选指令库条目；
   复制解析后的表格。
@@ -74,6 +83,15 @@
   做法靠的就是这一点。`reference/quectel-at-reference.md` §11 里的 `modem_*_s1_6` 是 4.8 的旧说法。
 - **`modem_AT` 何时通知 GL 刷新状态** 🟡：请求里带 `source_flag = 1` 才通知（0xa494）。控制台带了；`mudimodem-revert` 和
   `src/lib/rpc/core.lua` 的 `at()` 没带。
+- **GL 自带、我们还没用到的接口** 🟡（大多来自二进制字符串，用之前按 mudi-emu `re/NOTES.md` 的方法核对）：
+  - `cellular.failover switch_event {event, slot, bus}`：事件有 `MANUAL_SWITCH`、`TIMED_SWITCH`、`DATA_EXHAUSTED`、
+    `NETWORK_ERROR`、`DATA_RESET`、`SIGNAL_ERROR`。做自动切卡从这里入手。
+  - `cellular.cm`：`cm_get_status`、`cm_get_dial_runtime_status`（拨号阶段和失败原因）；`cm_dial_restore` 会写入。
+  - 短信：`modem.get_sms_list` / `send_sms` / `remove_sms` / `set_sms`，以及 `sms-forward.*`。
+  - 选网：`scan_operator_list` 超时 600 秒；模式 `MANUAL` = 1、`MANUAL_AUTO` = 4。
+  - 诊断：`modem.get_debug_msg`（`debug_at_info`，约 30 条只读 AT）、`get_nitz_info`（`AT+QLTS=2`，网络时间）；
+    `/usr/bin/Cellular_debug.sh 1|0` 开关 GL 的蜂窝日志，写到 `/tmp/cellular_manager.log`。
+  - 流量统计：配置在 `/etc/config/traffic.json`，清零由 `/etc/gl_crontabs/crontabs.d/traffic-<bus>-sim<N>` 定时执行。
 - **4.10.2 beta6 粗看** 🟡：`e5800-4.10.2_beta6-1104-1028-1793172021.zip`，两个基带文件都变了，但北美版的版本号仍是
   `RG650VNA01ACR02A04G8G`。所以版本号相同不等于基带相同。安装器接受所有 ≥ 4.10 的固件，正式版出来后要重新核对。
 - **发版步骤**：改 `version.json`、CHANGELOG 的标题和日期、`tools/preview.js` 里假的 `app_version`，开 PR，用合并提交并进
@@ -132,5 +150,19 @@ nftables，include 没有真正执行过；OpenClash 本体还没装进来试。
 - procd、rpcd、logd、netifd 都能在 `up` 里启动；`netmgrd`、QCMAP、`ql_ril_service` 直接退出。
 
 ## 6. 在 Windows 上开发
-- 加 `.gitattributes`：`* text=auto eol=lf`。现在没有这条规则，Git for Windows 的默认设置会把脚本检出成 CRLF，
-  `tools/deploy.sh` 把它们送上路由器后 `ash` 跑不了。在 WSL 里克隆则没有这个问题。
+
+2026-12-24 查官方文档和仓库代码得出，还没有实际搭过；搭通后把结果改到这里。
+
+- **要用 WSL 2。** 测试、`mudi-emu` 和部署脚本都依赖 Linux（qemu-user、挂载命名空间、overlayfs、`debugfs`、GNU tar）。
+  先跑 `tools/mudi-emu/bin/mudi-emu check` 看缺什么；`mudi-emu up` 需要 root。
+- **仓库放哪里**看代理在哪里运行：
+  - 代理在 WSL 里（Claude 桌面版的 WSL 会话，或 Codex 在设置里切到 WSL）：放在 WSL 的家目录，不要放 `/mnt/c`。推荐这种。
+  - 代理在 Windows 上，用 `wsl` 跑命令：放在 Windows 盘，WSL 里经 `/mnt/c/…` 访问。`MUDI_EMU_FIRMWARE` 指到 WSL 家目录下
+    （固件里有大量链接和权限）；`npm` 只在 WSL 里跑（esbuild 分平台）。
+- **换行符**：仓库没有 `.gitattributes`，Git for Windows 默认会检出成 CRLF，脚本送上路由器后跑不了。克隆前先
+  `git config --global core.autocrlf false`；在 WSL 里克隆没有这个问题。
+- **Codex 默认不读 `CLAUDE.md`**：在它的 `config.toml` 里加 `project_doc_fallback_filenames = ["CLAUDE.md"]`，再让它复述一遍
+  规矩，确认读到了，尤其是"未经要求不在真机上执行写入命令"。
+- **连 Mudi**：把公钥追加到路由器的 `/etc/dropbear/authorized_keys`，在 `~/.ssh/config` 里取名 `mudi`；`tools/deploy.sh` 用的是
+  `BatchMode=yes`，不能输密码。
+- **电脑另留一条上网线路**：扫描小区、改频段会断开 Mudi 的蜂窝网络，只靠它上网的话，代理也会跟着断线。
