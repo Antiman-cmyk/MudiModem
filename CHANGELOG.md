@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+- **A short cellular dropout no longer shows as a long outage.** The router remembered for up to a
+  minute whether the cellular interface was up, so two 11-second dropouts (a band change and its
+  revert) showed in Tracking as one 62-second outage that began when the link was already back, and
+  the throughput lane stayed empty until then. A down or replaced interface is now looked up again
+  at the next sample. An "Offline" event still needs two missed checks in a row, so a dropout of a
+  few seconds leaves only a gap in the throughput lane.
+- **The first modem crash is logged.** GL creates its crash-dump folder with the first crash, and
+  that first one was mistaken for an old dump and left out of Tracking's events.
+
 ## 3.0.3 — 2026-11-06
 - The status strip's "?" glossary opens as a full-width row under the RSRP trace and readings.
   It used to squeeze in beside them as a third column, crushing the trace to a sliver on desktop

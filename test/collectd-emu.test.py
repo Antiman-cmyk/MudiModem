@@ -364,6 +364,26 @@ class CollectorOnEmulatedBus(unittest.TestCase):
         self.assertEqual(sorted(pushed), sorted(e["label"] for e in r["events"]))
         self.assertIn("link: offline", r["stderr"])
 
+    def test_eco_first_modem_crash(self):
+        """A modem that has never crashed has no dump directory (seen on a 4.10.0 box): GL creates it
+        with the first dump, and that first crash is an event too."""
+        d = tempfile.mkdtemp(prefix="mm-crash-")
+        self.addCleanup(shutil.rmtree, d, True)
+        crash = os.path.join(d, "modem_crash_log")
+        def script():
+            time.sleep(2.5)
+            os.makedirs(crash + ".new")
+            open(os.path.join(crash + ".new", "ramdump_modem.elf"), "w").close()
+            os.rename(crash + ".new", crash)
+        threading.Thread(target=script, daemon=True).start()
+        scen = {"modem_status": ct.MODEM_STATUS_410, "network_info": ct.NETWORK_INFO_410,
+                "cell_info": [ct.CELL_INFO_410_SA], "has_ws": True}
+        r = self.run_collector("eco", scen, ticks=24, extra_env={
+            "MUDIMODEM_CRASH_DIR": crash, "MUDIMODEM_CRASH_INTERVAL": "0.3"})
+        self.assertEqual(r["rc"], 0, r["stderr"])
+        self.assertTrue(os.path.isdir(crash), "the crash happened during the run")
+        self.assertEqual([e["label"] for e in r["events"]], ["Modem crash"])
+
     def test_eco_hourly_summary_per_cell(self):
         """The long-term record: every sample lands in its hour's per-cell aggregate (1 s "hours"
         here), a finished hour is appended to the summary file, the open one on a clean stop; no

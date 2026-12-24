@@ -4,6 +4,8 @@
 --                                non-_6 rmnet interface) or "wired" (wan). Resolved live, never
 --                                hard-coded: the cellular device has moved between rmnet_data0 and
 --                                rmnet_data1 after a modem reconnect.
+--   is_down(root, dev)           the kernel says <dev> is down: what a redial leaves of the old rmnet
+--                                device (a working one says "unknown"; no such file = not known down)
 --   counters(root, dev)          rx_bytes, tx_bytes from <root>/<dev>/statistics, or nil
 --   rate(prev, cur)              kbit/s down / up between two counter readings; nil, nil when the
 --                                device changed or a counter went backwards (reconnect, reset)
@@ -25,11 +27,17 @@ function M.resolve_iface(dump, which)
   return nil, false
 end
 
-local function readnum(path)
+local function readline(path)
   local f = io.open(path, "r")
   if not f then return nil end
   local s = f:read("*l"); f:close()
-  return tonumber(s)
+  return s
+end
+local function readnum(path) return tonumber(readline(path) or "") end
+
+function M.is_down(root, dev)
+  if type(dev) ~= "string" or not dev:match("^[%w%._-]+$") then return false end
+  return readline(root .. "/" .. dev .. "/operstate") == "down"
 end
 
 function M.counters(root, dev)

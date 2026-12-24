@@ -61,10 +61,10 @@ end
 -- set to recover on its own: AT+QCFG="modemrstlevel" and "aprstlevel" both 1) moves a new dump from
 -- /data/vendor/ramdump/ into a freshly re-created /data/vendor/modem_crash_log/ once a minute. So a
 -- new crash = that directory's listing changed. `dir` is eco.file (dir() iterates name, info).
--- Returns the signature ("" for an empty directory) and the newest entry's mtime, or nil when the
--- directory does not exist.
+-- Returns the signature and the newest entry's mtime; "" = no dump: the directory is empty, or does
+-- not exist yet because the modem has never crashed. nil = the directory cannot be read.
 function M.crash_signature(file, path)
-  if not file.access(path) then return nil end
+  if not file.access(path) then return "", 0 end
   local ok, names = pcall(function()
     local acc = {}
     for name, info in file.dir(path) do

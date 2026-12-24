@@ -156,11 +156,13 @@ function M.new(conn, cfg, log, event)
   end
 
   -- ---- throughput: the cellular device's byte counters, read every tick (sysfs: no AT, no ubus;
-  -- the device itself is looked up in `network.interface dump` per NETDEV_INTERVAL)
+  -- the device itself is looked up in `network.interface dump` per NETDEV_INTERVAL). Only a working
+  -- device is remembered: a redial takes the interface down for ~11 s and brings it back on another
+  -- rmnet_dataN (🟢 4.10.0 box), and a remembered "down" would outlast that by up to a minute.
   local nd = { at = nil, dev = nil, up = false, prev = nil }
-  local function netdev()
+  local function netdev(fresh)
     local now = mono()
-    if nd.at == nil or now - nd.at >= cfg.netdev_interval then
+    if fresh or not nd.up or now - nd.at >= cfg.netdev_interval or net.is_down(cfg.net_sysfs, nd.dev) then
       nd.at = now
       nd.dev, nd.up = net.resolve_iface(call("network.interface", "dump"), "cellular")
     end
@@ -194,10 +196,8 @@ function M.new(conn, cfg, log, event)
   -- -> rtt ms | false (sent, no reply) | nil (no cellular interface up: nothing sent)
   function self.probe()
     local dev, up = netdev()
-    local why
     local rtt
-    if dev and up then
-      why = "No reply to ping"
+    if up then
       for i, ip in ipairs(targets()) do
         if i > 3 then break end
         local out = tasks().run({ cfg.ping, "-I", dev, "-c", "1", "-W", tostring(cfg.link_wait), ip },
@@ -205,12 +205,15 @@ function M.new(conn, cfg, log, event)
         rtt = link.parse_ping(out)
         if rtt then break end
       end
+      -- no reply: the interface may have just gone down, or moved to another device
+      if not rtt then up = select(2, netdev(true)) end
+    end
+    if up then
       st.link_probes = st.link_probes + 1
       lk.pending = { t = now_ms(), rtt = rtt }
       if not rtt then st.link_lost = st.link_lost + 1 end
-    else
-      why = "Cellular interface down"
     end
+    local why = up and "No reply to ping" or "Cellular interface down"
     local ev = lk.trk.feed(rtt or false, now_ms(), why)
     st.link = lk.trk.state
     if ev and ev.label == "Offline" then
@@ -222,7 +225,7 @@ function M.new(conn, cfg, log, event)
       event("link", "Back online", "after " .. ev.secs .. " s", { secs = ev.secs })
     end
     if rtt then return rtt end
-    if dev and up then return false end
+    if up then return false end
     return nil
   end
   function self.link_delay()
@@ -239,10 +242,11 @@ function M.new(conn, cfg, log, event)
 
   -- ---- modem crash: GL moves a new dump into crash_dir (link.crash_signature); a changed
   -- listing since the last look = one "Modem crash" event. The first look after boot only
-  -- remembers what is there.
+  -- remembers what is there ("" on a box that never crashed: GL creates the directory with the
+  -- first dump).
   function self.crash_tick()
     local sig = link.crash_signature(require("eco.file"), cfg.crash_dir)
-    if sig == nil then return end                          -- no crash collection on this box
+    if sig == nil then return end                          -- unreadable: nothing to compare
     local f = io.open(cfg.crash_seen, "r")
     local seen = f and f:read("*a"); if f then f:close() end
     if seen == sig then return end

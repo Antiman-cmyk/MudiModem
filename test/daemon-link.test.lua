@@ -59,7 +59,7 @@ function fake.dir(p)
     if e then return e[1], { mtime = e[2], size = e[3], type = "REG" } end
   end
 end
-eq(link.crash_signature(fake, "/x"), nil, "no directory")
+eq(link.crash_signature(fake, "/x"), "", "no directory yet: no dump")
 fake.entries = {}
 eq(link.crash_signature(fake, "/x"), "", "empty directory")
 fake.entries = { { "b.elf", 20, 5 }, { "a.elf", 10, 7 } }
