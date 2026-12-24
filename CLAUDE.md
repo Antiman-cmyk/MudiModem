@@ -24,9 +24,11 @@ Rule of scope (owner): ship only what stock 4.10 lacks or does incompletely.
   does, run GL: `mudi-emu up` starts the image's own `cellular_manager` (and the `modem_AT` it
   spawns) against mudi-emu's RG650V model, which logs every AT command with the evidence behind
   each reply. `tools/test-local.sh` runs every suite this way, not on a router.
-- **A real box is the last resort**, only for what is genuinely runtime (RF state, modem replies,
-  timing). Mark such items 🔴, batch them, and never make a change wait on one. Never run write
-  commands (band/lock/CFUN/NV) on a box unprompted.
+- **A real box is for looking** (owner): read-only checks and seeing a page work may go straight to
+  it, with `tools/deploy.sh` once `tools/test-local.sh` passes. Tests, failure cases and write paths
+  stay in emulation. Mark what only a box can answer (RF state, modem replies, timing) 🔴 and never
+  make a change wait on one. **Ask before anything that writes to the modem or drops the link**:
+  band/lock/CFUN/NV, SIM switch, cell scan, firmware upgrade.
 - No mandated process: plan, spec or not as the task needs. Keep the docs below **current** —
   edit the fact in place instead of appending corrections or session logs.
 

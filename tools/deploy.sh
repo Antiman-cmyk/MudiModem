@@ -1,6 +1,6 @@
 #!/bin/sh
-# tools/deploy.sh — install the working tree on a Mudi over ssh (dev loop). Prefer emulation
-# (tools/test-local.sh) for checking a change; deploy only when a box is genuinely needed.
+# tools/deploy.sh — install the working tree on a Mudi over ssh (dev loop). Run
+# tools/test-local.sh first: it checks a change in emulation; the box is for seeing it work.
 #
 #   MUDI_HOST=mudi tools/deploy.sh
 #
