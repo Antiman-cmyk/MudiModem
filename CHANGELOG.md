@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.4 — 2026-12-25
 - **A short cellular dropout no longer shows as a long outage.** The router remembered for up to a
   minute whether the cellular interface was up, so two 11-second dropouts (a band change and its
   revert) showed in Tracking as one 62-second outage that began when the link was already back, and
