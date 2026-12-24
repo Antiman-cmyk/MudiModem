@@ -27,9 +27,21 @@ case "$BASE" in
   *) BASE="" ;;
 esac
 BASE="${BASE:-https://raw.githubusercontent.com/Antiman-cmyk/MudiModem/main}"
-# BASE reaches the command ONLY through the environment (MUDIMODEM_BASE), never
-# spliced into the string `sh -c` re-parses — so its content is data, not code.
-CMD="${MUDIMODEM_UPDATE_CMD:-curl -fsSL \"\$MUDIMODEM_BASE/install.sh\" | sh}"
+
+# One update, output to the log. Not `curl … | sh`: a pipe ends with sh's status, and sh given
+# nothing (offline, 404) or the first lines of a cut-off script ends with 0 — the page then said
+# "Updated" with nothing installed. So install.sh is downloaded whole before any of it runs, and
+# the update counts only when the installer reached its last step, which replaces version.json (a
+# new file each time, the same version included).
+TMP=""
+update() {
+  TMP=$(mktemp /tmp/mudimodem-update.XXXXXX) || return
+  curl -fsSL "$BASE/install.sh" > "$TMP" || { rc=$?; echo "could not download $BASE/install.sh"; return "$rc"; }
+  before=$(ls -i "$VERSION_FILE" 2>/dev/null)
+  MUDIMODEM_BASE="$BASE" sh "$TMP" || return
+  [ "$(ls -i "$VERSION_FILE" 2>/dev/null)" != "$before" ] || { echo "install.sh ended without installing anything"; return 1; }
+}
+run() { if [ -n "${MUDIMODEM_UPDATE_CMD:-}" ]; then sh -c "$MUDIMODEM_UPDATE_CMD"; else update; fi; }   # CMD: tests
 
 STALE_MIN="${MUDIMODEM_LOCK_STALE_MIN:-10}"
 # A prior run killed by SIGKILL/OOM/power-loss can't fire its EXIT trap, leaving
@@ -44,10 +56,10 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   exit 0
 fi
 # Always release the lock, however we exit.
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'rm -f "$TMP"; rmdir "$LOCK" 2>/dev/null || true' EXIT
 
 : > "$LOG"
-if MUDIMODEM_BASE="$BASE" sh -c "$CMD" >> "$LOG" 2>&1; then
+if run >> "$LOG" 2>&1; then
   printf '{"ok":true,"finished_at":"%s"}\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$RESULT"
 else
   rc=$?

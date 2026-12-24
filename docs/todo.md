@@ -7,7 +7,7 @@
 🔴 只有真机能回答。
 
 **从哪里开始：**
-1. §1 的前两条 bug。自更新会骗用户；`verify.sh` 不修好，真机核对没法自动跑。两条都不需要真机。
+1. §1 的第一条 bug：`verify.sh` 不修好，真机核对没法自动跑。不需要真机。
 2. 连上 Mudi 后做 §2，结果直接写回对应的文档。
 3. §4 是纯文档，顺手就能清掉；§3 和 §5 按需要挑。
 
@@ -15,12 +15,6 @@
 
 ## 1. Bug（都还没修）
 
-- **自更新没下载成功也报成功** 🟢 已复现。`src/sbin/mudimodem-selfupdate` 跑的是
-  `curl -fsSL …/install.sh | sh`，管道的返回值是 `sh` 的，`sh` 收到空输入返回 0。连不上、404、脚本只下载了开头
-  两行，三种情况都写出 `"ok":true`；页面（`src/web/main/config.js` `pollUpdate`）随即显示"已更新到 vX"并收起
-  更新按钮，路由器上其实什么都没装。
-  - 改法：先下载到临时文件，curl 成功才执行；`install.sh` 的主体包成函数，在最后一行调用，防止只执行半截。
-  - `test/selfupdate.test.sh` 补上这三种情况（现在只测了命令本身返回非零）。
 - **`tools/verify.sh` 在 3.x 上第 0b 步必然失败** 🟢 它要求 `/usr/lib/mudimodem/cellular_compat.py` 存在，而 3.0 的安装器
   会把这个文件删掉（`RETIRED_FILES`），现在装的是 `cellular_compat.lua`。后面的步骤因此都跑不到。改成检查 `.lua`，
   再把其余步骤过一遍（第 14 步的 `collectd.sock` 等说法也是 2.x 的）。修好之前，下面的真机核对只能逐条手动做。

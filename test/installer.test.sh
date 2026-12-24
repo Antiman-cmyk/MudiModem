@@ -45,6 +45,19 @@ snapshot() {  # stable listing of a tree: mode + checksum + path (no actions log
       echo "$(stat -c %a "$f") ${sum%% *} $f"; done )
 }
 
+# ---- 0. install.sh cut off by a dropped connection (`curl | sh`): nothing of it runs -------------
+R="$T/r0"; mkroot "$R"; find "$R" | sort > "$T/r0.before"
+n=$(wc -l < install.sh); first=$(grep -n '^main() {' install.sh | cut -d: -f1)
+[ -n "$first" ] && [ "$(tail -n 1 install.sh)" = 'main "$@"' ] || fail "install.sh must run from main() on its last line"
+for cut in $first $((first + 1)) $(((first + n) / 2)) $((n - 2)); do
+  head -n "$cut" install.sh | MUDIMODEM_ROOT="$R" MUDIMODEM_BASE="$REPO" sh > "$T/r0.out" 2>&1 \
+    && fail "install.sh cut after line $cut of $n ended as a success"
+done
+head -n $((n - 1)) install.sh | MUDIMODEM_ROOT="$R" MUDIMODEM_BASE="$REPO" sh > "$T/r0.out" 2>&1 || true
+[ -s "$T/r0.out" ] && fail "install.sh without its last line did something: $(cat "$T/r0.out")"
+find "$R" | sort | cmp -s - "$T/r0.before" || fail "a cut-off install.sh changed the box"
+ok "a cut-off install.sh does nothing"
+
 # ---- 1. fresh install ---------------------------------------------------------------------------
 R="$T/r1"; mkroot "$R"
 install_into "$R" || fail "fresh install failed"

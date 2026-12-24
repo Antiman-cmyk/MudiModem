@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **"Update now" no longer reports success when nothing was installed.** With no connection to
+  GitHub, a missing file or a download cut off halfway, the Config tab still said "Updated" and hid
+  the update button. The update script now downloads the installer completely before running it,
+  and reports success only after the installer has finished; otherwise the page shows what went
+  wrong. The first update to this version still runs the old script.
+- **A dropped connection during `curl … | sh` no longer runs half of the installer.**
+
 ## 3.0.4 — 2026-12-25
 - **A short cellular dropout no longer shows as a long outage.** The router remembered for up to a
   minute whether the cellular interface was up, so two 11-second dropouts (a band change and its
