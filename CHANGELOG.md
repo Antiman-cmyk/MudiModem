@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.5 — 2026-12-25
 - **"Update now" no longer reports success when nothing was installed.** With no connection to
   GitHub, a missing file or a download cut off halfway, the Config tab still said "Updated" and hid
   the update button. The update script now downloads the installer completely before running it,
