@@ -248,7 +248,7 @@ Revert  频段：插件内用 glc 写回快照；锁小区：守护进程的 res
 - 修正了审计 §7 列出的漂移，契约文档补上了这次从镜像里读到的事实（1 个 nginx worker、300 秒 glc 超时、i18n、GL 自己的 10 秒采样、AMBR、cellular.dial_status）。
 
 ### 6.1 模拟优先的验证策略（2026-11-02 已验证可行）
-维护者的要求：能用固件确认的就用固件确认，尽量不做实机测试。下面这几层都已经在开发机上跑通。固件和模拟工具
+维护者的要求：能用固件确认的就用固件确认；真机可以直接用来做只读检查和看页面效果，写入要先问（规矩见 `CLAUDE.md`）。下面这几层都已经在开发机上跑通。固件和模拟工具
 是独立仓库 [mudi-emu](https://github.com/Antiman-cmyk/mudi-emu)，以子模块固定在 `tools/mudi-emu`（以后开发别的
 Mudi 应用也用它）；MudiModem 只保留自己的测试驱动、场景和夹具（`test/mudiemu.py` 是 Python 测试找到它的入口）。
 
@@ -263,7 +263,7 @@ Mudi 应用也用它）；MudiModem 只保留自己的测试驱动、场景和�
 | **GL 自己的蜂窝程序** | `mudi-emu up <目录> --scenario <场景> -- <命令>`：在私有的挂载 + 进程命名空间里，用 overlayfs（镜像在下、可写层在上）+ chroot + binfmt 运行镜像的 `ubusd` 和 `cellular_manager`；`/proc/gl-hw-info` 按设备树的 gl-hw 节点提供；`/dev/smd9` 接 mudi-emu 的 RG650V 行为模型（按 SIM 分开的状态机，GL 写的频段偏好决定驻留在 SA/NSA/LTE，每条回复标明依据：真机抓包、基带格式串、GL 的解析器……，运行中可以改无线状态）；GL 的 syslog 收到 `syslog.txt`。GL 自己拉起 `modem_AT`，整条链路都是 GL 的代码 | ✅ 用它测出了 `get_signals` 的真实结构和频率、GL 的信号等级阈值、AMBR 只在 `cellular.sim status` 里；`test/gl-real.test.py`（场景 `test/emu/gl-real.json`）让采集器对着 GL 的真程序跑。QMI（拨号、流量统计）模拟不了 |
 | nginx + oui 插件 | 镜像的 nginx 在 qemu 下用临时配置运行（2026-10-28 已用来检查 alias） | 可用；如果需要端到端测 `/rpc`，再在它上面搭 |
 
-真机只用来确认 🔴 项：射频状态、模组的真实回复、实际耗时。这些项集中列在 `docs/cellular-api-4.10.md` §6，攒在一起统一确认。
+只有真机能回答的是 🔴 项：射频状态、模组的真实回复、实际耗时。这些项集中列在 `docs/cellular-api-4.10.md` §6，攒在一起统一确认。
 
 ---
 
